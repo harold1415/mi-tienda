@@ -1,291 +1,450 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
-import { useEffect } from "react";
 
-const EMOJIS: Record<string, string> = {"Blusas":"👚","Pantalones":"👖","Vestidos":"👗","Accesorios":"💍","Abrigos":"🧥","Zapatos":"👠"};
-const CATS = ["Todas","Blusas","Pantalones","Vestidos","Accesorios","Abrigos","Zapatos"];
-const WA_NUMBER = "51999999999"; // 👈 Cambia este número por el de tu mamá
-
-// ✅ Los tipos van FUERA del componente, arriba de todo
+// ── TIPOS ──────────────────────────────────────────────
 type Producto = {
   id: number;
   name: string;
-  category: string;
+  genero: string;
+  subcategoria: string;
   price: number;
   stock: number;
   description: string;
   emoji: string;
+  image_url: string | null;
+  tallas: string[];
+  colores: string[];
+  es_nuevo: boolean;
 };
 
-type Form = {
-  name: string;
-  category: string;
-  price: number | string;
-  stock: number | string;
-  description: string;
-  emoji: string;
+type Config = {
+  nombre: string;
+  whatsapp: string;
+  ciudad: string;
+  descripcion: string;
+  logo_url: string | null;
 };
 
-// ✅ nextId va fuera del componente para que no se reinicie en cada render
-let nextId = 10;
+type ProductoImagen = {
+  id: number;
+  producto_id: number;
+  image_url: string;
+  orden: number;
+};
 
-const initialProducts: Producto[] = [
-  {id:1,name:"Blusa Floral Primavera",category:"Blusas",price:89,stock:14,description:"Blusa ligera con estampado floral, tela de algodón premium.",emoji:"👚"},
-  {id:2,name:"Pantalón Palazzo Negro",category:"Pantalones",price:129,stock:7,description:"Corte holgado y elegante, ideal para cualquier ocasión.",emoji:"👖"},
-  {id:3,name:"Vestido Midi Terracota",category:"Vestidos",price:159,stock:3,description:"Vestido a media pierna en tono terracota, muy versátil.",emoji:"👗"},
-  {id:4,name:"Bolso Trenzado Beige",category:"Accesorios",price:79,stock:0,description:"Bolso artesanal trenzado, perfecto para salidas diurnas.",emoji:"💍"},
-  {id:5,name:"Abrigo Camel Largo",category:"Abrigos",price:249,stock:5,description:"Abrigo de paño en tono camel, corte clásico y atemporal.",emoji:"🧥"},
+// ── MEGA MENU ──────────────────────────────────────────
+const MENU = [
+  {
+    label: "Lo Nuevo",
+    key: "nuevo",
+    sub: [],
+  },
+  {
+    label: "Mujer",
+    key: "mujer",
+    sub: ["Vestidos", "Blusas/Camisas", "Casacas"],
+  },
+  {
+    label: "Hombre",
+    key: "hombre",
+    sub: ["Camisas", "Polos", "Casacas", "Pantalones", "Bermudas/Shorts", "Chalecos"],
+  },
+  {
+    label: "Accesorios",
+    key: "accesorio",
+    sub: ["Billeteras", "Monederos", "Correas"],
+  },
 ];
 
-export default function Home() {
-  const [view, setView] = useState("store");
+export default function Store() {
   const [products, setProducts] = useState<Producto[]>([]);
+  const [config, setConfig] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [cat, setCat] = useState("Todas");
-  const [modal, setModal] = useState(false);
-  // ✅ editing puede ser número o null, hay que decírselo a TypeScript
-  const [editing, setEditing] = useState<number | null>(null);
-  // ✅ le decimos que form es de tipo Form
-  const [form, setForm] = useState<Form>({name:"",category:"Blusas",price:"",stock:"",description:"",emoji:"👚"});
-  
-  useEffect(() => {
-  const fetchProducts = async () => {
-    console.log("URL:", process.env.NEXT_PUBLIC_SUPABASE_URL);
-    console.log("KEY:", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-    const { data, error } = await supabase
-      .from("productos")
-      .select("*");
-  if (error) console.error("Error Supabase:", JSON.stringify(error));    else setProducts(data || []);
-    setLoading(false);
-  };
-  fetchProducts();
-  }, []);
+  const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  const [view, setView] = useState<"home" | "categoria" | "producto">("home");
+  const [filtroGenero, setFiltroGenero] = useState<string>("");
+  const [filtroSub, setFiltroSub] = useState<string>("");
+  const [selectedProduct, setSelectedProduct] = useState<Producto | null>(null);
+  const [productImages, setProductImages] = useState<ProductoImagen[]>([]);
+  const [activeImage, setActiveImage] = useState<string | null>(null);
 
-  const filtered = products.filter((p: Producto) => {
-    const matchCat = cat === "Todas" || p.category === cat;
-    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
-    return matchCat && matchSearch;
+  useEffect(() => { fetchAll(); }, []);
+
+  async function fetchAll() {
+    setLoading(true);
+    const [{ data: prods }, { data: conf }] = await Promise.all([
+      supabase.from("productos").select("*").order("es_nuevo", { ascending: false }).order("id"),
+      supabase.from("config").select("*").eq("id", 1).single(),
+    ]);
+    if (prods) setProducts(prods);
+    if (conf) setConfig(conf);
+    setLoading(false);
+  }
+
+  async function openProduct(p: Producto) {
+    setSelectedProduct(p);
+    setActiveImage(p.image_url);
+    const { data } = await supabase.from("producto_imagenes").select("*").eq("producto_id", p.id).order("orden");
+    setProductImages(data || []);
+    setView("producto");
+    window.scrollTo(0, 0);
+  }
+
+  function goToCategoria(genero: string, sub?: string) {
+    setFiltroGenero(genero);
+    setFiltroSub(sub || "");
+    setView("categoria");
+    setActiveMenu(null);
+    window.scrollTo(0, 0);
+  }
+
+  const nuevos = products.filter(p => p.es_nuevo);
+  const mujer = products.filter(p => p.genero === "mujer");
+  const hombre = products.filter(p => p.genero === "hombre");
+  const accesorios = products.filter(p => p.genero === "accesorio");
+
+  const filtrados = products.filter(p => {
+    if (filtroGenero === "nuevo") return p.es_nuevo;
+    const matchGenero = p.genero === filtroGenero;
+    const matchSub = filtroSub ? p.subcategoria === filtroSub : true;
+    return matchGenero && matchSub;
   });
 
-  const openAdd = () => {
-    setEditing(null);
-    setForm({name:"",category:"Blusas",price:"",stock:"",description:"",emoji:"👚"});
-    setModal(true);
-  };
+  const nombre = config?.nombre || "L'modas";
+  const ciudad = config?.ciudad || "Tacna, Perú";
 
-  // ✅ p tiene tipo Producto
-  const openEdit = (p: Producto) => {
-    setEditing(p.id);
-    setForm({name:p.name,category:p.category,price:p.price,stock:p.stock,description:p.description,emoji:p.emoji});
-    setModal(true);
-  };
-
-  const saveProduct = async () => {
-  if (!form.name || !form.price) return;
-  if (editing) {
-    // Editar prenda existente
-    const { error } = await supabase
-      .from("productos")
-      .update({
-        name: form.name,
-        category: form.category,
-        price: Number(form.price),
-        stock: Number(form.stock),
-        description: form.description,
-        emoji: form.emoji,
-      })
-      .eq("id", editing);
-    if (error) console.error(error);
-    else setProducts(ps => ps.map(p => p.id === editing ? {...p, ...form, price: Number(form.price), stock: Number(form.stock)} : p));
-  } else {
-    // Agregar prenda nueva
-    const { data, error } = await supabase
-      .from("productos")
-      .insert([{
-        name: form.name,
-        category: form.category,
-        price: Number(form.price),
-        stock: Number(form.stock),
-        description: form.description,
-        emoji: form.emoji,
-      }])
-      .select();
-    if (error) console.error(error);
-    else setProducts(ps => [...ps, data[0]]);
-  }
-  setModal(false);
-};
-
-  // ✅ id tiene tipo number, delta también
-const deleteProduct = async (id: number) => {
-  const { error } = await supabase
-    .from("productos")
-    .delete()
-    .eq("id", id);
-  if (error) console.error(error);
-  else setProducts(ps => ps.filter(p => p.id !== id));
-};  
-
-const changeStock = async (id: number, delta: number) => {
-  const product = products.find(p => p.id === id);
-  if (!product) return;
-  const newStock = Math.max(0, product.stock + delta);
-  const { error } = await supabase
-    .from("productos")
-    .update({ stock: newStock })
-    .eq("id", id);
-  if (error) console.error(error);
-  else setProducts(ps => ps.map(p => p.id === id ? {...p, stock: newStock} : p));
-};
-  // ✅ p tiene tipo Producto
-  const waLink = (p: Producto) => {
+  function waLink(p: Producto) {
+    const wa = config?.whatsapp || "51999999999";
     const msg = encodeURIComponent(`Hola! Me interesa: *${p.name}* (S/ ${p.price}). ¿Está disponible?`);
-    return `https://wa.me/${WA_NUMBER}?text=${msg}`;
-  };
+    return `https://wa.me/${wa}?text=${msg}`;
+  }
+
+  // ── CARD DE PRODUCTO ──────────────────────────────
+  function ProductCard({ p }: { p: Producto }) {
+    return (
+      <div onClick={() => openProduct(p)} style={{ background: "#fff", cursor: "pointer", border: "1px solid #DCDCDC" }}>
+        <div style={{ height: "280px", background: "#F7F6F4", position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {p.image_url
+            ? <img src={p.image_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .3s" }} />
+            : <span style={{ fontSize: "64px" }}>{p.emoji}</span>
+          }
+          {p.es_nuevo && <span style={{ position: "absolute", top: 0, left: 0, background: "#0A0A0A", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Nuevo</span>}
+          {p.stock === 0 && <span style={{ position: "absolute", top: 0, left: 0, background: "#888", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Agotado</span>}
+          {p.stock > 0 && p.stock < 5 && !p.es_nuevo && <span style={{ position: "absolute", top: 0, left: 0, background: "#B8960C", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Últimas piezas</span>}
+        </div>
+        <div style={{ padding: "14px" }}>
+          <p style={{ fontSize: "10px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", marginBottom: "4px" }}>{p.subcategoria}</p>
+          <p style={{ fontSize: "15px", fontWeight: 500, marginBottom: "6px", lineHeight: 1.3 }}>{p.name}</p>
+          <p style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "20px", letterSpacing: "1px" }}>S/ {p.price}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ── SECCIÓN DE PRODUCTOS ───────────────────────────
+  function ProductSection({ title, items, genero }: { title: string, items: Producto[], genero: string }) {
+    if (items.length === 0) return null;
+    return (
+      <div style={{ padding: "48px 24px", borderBottom: "1px solid #DCDCDC" }}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "28px" }}>
+          <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>{title}</h2>
+          <button onClick={() => goToCategoria(genero)} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", borderBottom: "1px solid #DCDCDC" }}>Ver todo →</button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
+          {items.slice(0, 4).map(p => <ProductCard key={p.id} p={p} />)}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-stone-50 font-sans">
+    <div style={{ fontFamily: "'Barlow', sans-serif", background: "#fff", color: "#0A0A0A", minHeight: "100vh" }}>
+
+      {/* TOP BAR */}
+      <div style={{ background: "#0A0A0A", color: "#fff", textAlign: "center", padding: "8px", fontSize: "11px", letterSpacing: "2px", textTransform: "uppercase" }}>
+        Envíos a toda la ciudad · <span style={{ color: "#B8960C" }}>Nueva colección disponible</span> · {ciudad}
+      </div>
+
       {/* NAV */}
-      <nav className="flex items-center justify-between px-6 py-4 bg-white border-b border-stone-200 shadow-sm">
-        <h1 className="text-2xl font-bold text-stone-800">Mode<span className="text-orange-500">.</span></h1>
-        <div className="flex gap-2">
-          <button onClick={()=>setView("store")} className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${view==="store"?"bg-orange-500 text-white":"text-stone-500 hover:text-orange-500"}`}>🛍 Tienda</button>
-          <button onClick={()=>setView("admin")} className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${view==="admin"?"bg-orange-500 text-white":"text-stone-500 hover:text-orange-500"}`}>⚙️ Admin</button>
+      <nav style={{ background: "#fff", borderBottom: "1px solid #DCDCDC", position: "sticky", top: 0, zIndex: 100 }}>
+        {/* NAV TOP */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 32px", height: "64px" }}>
+          <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "26px", letterSpacing: "4px", cursor: "pointer" }} onClick={() => setView("home")}>
+            {config?.logo_url
+              ? <img src={config.logo_url} alt={nombre} style={{ height: "56px", width: "auto", objectFit: "contain" }} />
+              : nombre.toUpperCase()
+            }
+          </div>
+          <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
+            <a href="/admin" style={{ background: "#0A0A0A", color: "#fff", padding: "8px 16px", fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none" }}>Admin</a>
+          </div>
+        </div>
+
+        {/* MEGA MENU */}
+        <div style={{ display: "flex", borderTop: "1px solid #DCDCDC" }}
+          onMouseLeave={() => setActiveMenu(null)}>
+          {MENU.map(item => (
+            <div key={item.key} style={{ position: "relative" }}
+              onMouseEnter={() => setActiveMenu(item.key)}>
+              <button
+                onClick={() => goToCategoria(item.key)}
+                style={{ padding: "14px 24px", background: "none", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: activeMenu === item.key ? "#0A0A0A" : "#888", cursor: "pointer", borderBottom: activeMenu === item.key ? "2px solid #0A0A0A" : "2px solid transparent", transition: "all .2s" }}>
+                {item.label}
+              </button>
+
+              {/* DROPDOWN */}
+              {activeMenu === item.key && item.sub.length > 0 && (
+                <div style={{ position: "absolute", top: "100%", left: 0, background: "#fff", border: "1px solid #DCDCDC", borderTop: "none", minWidth: "200px", zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.08)" }}>
+                  {item.sub.map(sub => (
+                    <button key={sub} onClick={() => goToCategoria(item.key, sub)}
+                      style={{ display: "block", width: "100%", padding: "12px 20px", background: "none", border: "none", borderBottom: "1px solid #F5F5F5", fontFamily: "inherit", fontSize: "12px", fontWeight: 500, letterSpacing: "1px", textTransform: "uppercase", color: "#666", cursor: "pointer", textAlign: "left", transition: "all .2s" }}
+                      onMouseEnter={e => { (e.target as HTMLElement).style.background = "#F7F6F4"; (e.target as HTMLElement).style.color = "#0A0A0A"; }}
+                      onMouseLeave={e => { (e.target as HTMLElement).style.background = "none"; (e.target as HTMLElement).style.color = "#666"; }}>
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       </nav>
 
-      <div className="max-w-5xl mx-auto px-4 py-8">
-
-        {/* TIENDA */}
-        {view === "store" && (
-          <>
-            <input className="w-full mb-4 px-4 py-3 rounded-xl border border-stone-200 bg-white outline-none focus:border-orange-400 text-sm" placeholder="🔍 Buscar prendas..." value={search} onChange={e=>setSearch(e.target.value)}/>
-            <div className="flex gap-2 flex-wrap mb-6">
-              {CATS.map(c=><button key={c} onClick={()=>setCat(c)} className={`px-4 py-1.5 rounded-full text-sm font-medium border transition-all ${cat===c?"bg-orange-500 text-white border-orange-500":"bg-white text-stone-500 border-stone-200 hover:border-orange-400"}`}>{c}</button>)}
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {filtered.map((p: Producto)=>(
-                <div key={p.id} className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                  <div className="h-40 bg-stone-100 flex items-center justify-center text-5xl relative">
-                    {p.emoji}
-                    <span className={`absolute top-2 right-2 text-xs px-2 py-0.5 rounded-full font-medium ${p.stock===0?"bg-red-100 text-red-500":p.stock<5?"bg-orange-100 text-orange-500":"bg-green-100 text-green-600"}`}>
-                      {p.stock===0?"Agotado":p.stock<5?"Poco stock":"Disponible"}
-                    </span>
-                  </div>
-                  <div className="p-3">
-                    <p className="text-xs text-stone-400 uppercase tracking-wide mb-1">{p.category}</p>
-                    <p className="font-semibold text-stone-800 text-sm mb-1 leading-tight">{p.name}</p>
-                    <p className="text-xs text-stone-400 mb-3 line-clamp-2">{p.description}</p>
-                    <div className="flex items-center justify-between">
-                      <span className="text-orange-500 font-bold">S/ {p.price}</span>
-                      {p.stock > 0
-                        ? <a href={waLink(p)} target="_blank" rel="noreferrer" className="flex items-center gap-1 bg-green-500 hover:bg-green-600 text-white text-xs px-3 py-1.5 rounded-lg transition-colors">💬 WA</a>
-                        : <span className="text-xs text-red-400 font-medium">Agotado</span>
-                      }
-                    </div>
-                  </div>
+      {/* ── HOME ── */}
+      {view === "home" && (
+        <>
+          {/* HERO */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", minHeight: "520px", background: "#0A0A0A" }} className="hero-grid">
+            <div style={{ background: "#F7F6F4", padding: "64px 48px", display: "flex", flexDirection: "column", justifyContent: "center", gap: "20px", position: "relative", overflow: "hidden" }}>
+              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "200px", opacity: 0.04 }}>👗</div>
+              <div style={{ position: "relative", zIndex: 2 }}>
+                <p style={{ fontSize: "11px", letterSpacing: "3px", textTransform: "uppercase", color: "#B8960C", marginBottom: "12px", fontWeight: 600 }}>Nueva colección 2026</p>
+                <h1 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "clamp(56px, 9vw, 88px)", lineHeight: 0.9, letterSpacing: "2px", color: "#0A0A0A", marginBottom: "20px" }}>DEFINE<br/>TU<br/>ESTILO</h1>
+                <p style={{ fontSize: "16px", color: "#888", lineHeight: 1.8, maxWidth: "300px", marginBottom: "28px" }}>Ropa elegante, casual y juvenil para la mujer y el hombre moderno de {ciudad}.</p>
+                <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                  <button onClick={() => goToCategoria("mujer")} style={{ padding: "13px 28px", background: "#0A0A0A", color: "#fff", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 700, letterSpacing: "3px", textTransform: "uppercase", cursor: "pointer" }}>Mujer →</button>
+                  <button onClick={() => goToCategoria("hombre")} style={{ padding: "13px 28px", background: "transparent", color: "#0A0A0A", border: "1px solid #0A0A0A", fontFamily: "inherit", fontSize: "11px", fontWeight: 700, letterSpacing: "3px", textTransform: "uppercase", cursor: "pointer" }}>Hombre →</button>
                 </div>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateRows: "1fr 1fr", background: "#0A0A0A" }}>
+  <div style={{ position: "relative", overflow: "hidden", borderBottom: "1px solid #222" }}>
+    {products.find(p => p.genero === "mujer")?.image_url
+      ? <img src={products.find(p => p.genero === "mujer")!.image_url!} alt="Mujer" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
+      : <div style={{ width: "100%", height: "100%", background: "#111", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "80px" }}>👗</div>
+    }
+    <span style={{ position: "absolute", top: "12px", right: "12px", background: "#fff", color: "#0A0A0A", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>New Arrival</span>
+    <span style={{ position: "absolute", bottom: "12px", left: "12px", fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", color: "#fff", letterSpacing: "2px" }}>MUJER</span>
+  </div>
+  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
+    <div onClick={() => goToCategoria("hombre")} style={{ position: "relative", overflow: "hidden", borderRight: "1px solid #222", cursor: "pointer" }}>
+      {products.find(p => p.genero === "hombre")?.image_url
+        ? <img src={products.find(p => p.genero === "hombre")!.image_url!} alt="Hombre" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
+        : <div style={{ width: "100%", height: "100%", background: "#1a1a1a", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "48px" }}>👔</div>
+      }
+      <span style={{ position: "absolute", bottom: "10px", left: "10px", background: "#B8960C", color: "#fff", padding: "3px 8px", fontSize: "9px", fontWeight: 700, textTransform: "uppercase" }}>Hombre</span>
+    </div>
+    <div onClick={() => goToCategoria("accesorio")} style={{ position: "relative", overflow: "hidden", cursor: "pointer" }}>
+      {products.find(p => p.genero === "accesorio")?.image_url
+        ? <img src={products.find(p => p.genero === "accesorio")!.image_url!} alt="Accesorios" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
+        : <div style={{ width: "100%", height: "100%", background: "#1a1a1a", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "48px" }}>💼</div>
+      }
+      <span style={{ position: "absolute", bottom: "10px", left: "10px", background: "#B8960C", color: "#fff", padding: "3px 8px", fontSize: "9px", fontWeight: 700, textTransform: "uppercase" }}>Accesorios</span>
+    </div>
+  </div>
+</div>
+          </div>
+
+          {/* MARQUEE */}
+          <div style={{ borderTop: "1px solid #DCDCDC", borderBottom: "1px solid #DCDCDC", padding: "12px 0", overflow: "hidden", whiteSpace: "nowrap" }}>
+            <div style={{ display: "inline-flex", gap: "48px", animation: "scroll 25s linear infinite" }}>
+              {["Nueva colección", "Vestidos de dama", "Ropa casual", "Ropa elegante", "Accesorios", `Envíos en ${ciudad}`, "Nueva colección", "Vestidos de dama", "Ropa casual", "Ropa elegante", "Accesorios", `Envíos en ${ciudad}`].map((t, i) => (
+                <span key={i} style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "3px", textTransform: "uppercase", color: i % 2 === 0 ? "#888" : "#B8960C" }}>{t} {i % 2 === 0 ? "✦" : ""}</span>
               ))}
             </div>
-          </>
-        )}
+          </div>
 
-        {/* ADMIN */}
-        {view === "admin" && (
-          <>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-stone-800">Gestión de prendas</h2>
-              <button onClick={openAdd} className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors">+ Agregar prenda</button>
+          {/* LO NUEVO */}
+          {nuevos.length > 0 && (
+            <div style={{ padding: "48px 24px", background: "#F7F6F4", borderBottom: "1px solid #DCDCDC" }}>
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "28px" }}>
+                <div>
+                  <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>Lo Nuevo</h2>
+                  <p style={{ fontSize: "12px", color: "#888", letterSpacing: "1px", textTransform: "uppercase" }}>Las últimas incorporaciones</p>
+                </div>
+                <button onClick={() => goToCategoria("nuevo")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", borderBottom: "1px solid #DCDCDC" }}>Ver todo →</button>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
+                {nuevos.slice(0, 4).map(p => <ProductCard key={p.id} p={p} />)}
+              </div>
             </div>
-            <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-stone-50 text-stone-400 text-xs uppercase tracking-wide">
-                  <tr>
-                    <th className="text-left px-4 py-3">Prenda</th>
-                    <th className="text-left px-4 py-3">Precio</th>
-                    <th className="text-left px-4 py-3">Stock</th>
-                    <th className="text-left px-4 py-3">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {products.map((p: Producto)=>(
-                    <tr key={p.id} className="border-t border-stone-100 hover:bg-stone-50">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <span className="text-2xl">{p.emoji}</span>
-                          <div>
-                            <p className="font-medium text-stone-800">{p.name}</p>
-                            <p className="text-xs text-stone-400">{p.category}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-orange-500 font-bold">S/ {p.price}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <button onClick={()=>changeStock(p.id,-1)} className="w-6 h-6 rounded border border-stone-200 hover:border-orange-400 text-stone-500 hover:text-orange-500 flex items-center justify-center transition-colors">−</button>
-                          <span className="font-medium w-6 text-center">{p.stock}</span>
-                          <button onClick={()=>changeStock(p.id,1)} className="w-6 h-6 rounded border border-stone-200 hover:border-orange-400 text-stone-500 hover:text-orange-500 flex items-center justify-center transition-colors">+</button>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex gap-2">
-                          <button onClick={()=>openEdit(p)} className="text-xs px-3 py-1 rounded-lg border border-stone-200 hover:border-orange-400 hover:text-orange-500 transition-colors">✏️ Editar</button>
-                          <button onClick={()=>deleteProduct(p.id)} className="text-xs px-3 py-1 rounded-lg border border-red-100 text-red-400 hover:bg-red-50 transition-colors">🗑</button>
-                        </div>
-                      </td>
-                    </tr>
+          )}
+
+          {/* SECCIONES POR GÉNERO */}
+          <ProductSection title="Mujer" items={mujer} genero="mujer" />
+          <ProductSection title="Hombre" items={hombre} genero="hombre" />
+          <ProductSection title="Accesorios" items={accesorios} genero="accesorio" />
+
+          {/* SPLIT BANNER */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: "1px solid #DCDCDC" }} className="split-grid">
+            <div style={{ padding: "48px 40px", background: "#F7F6F4", borderRight: "1px solid #DCDCDC" }}>
+              <h3 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "36px", letterSpacing: "2px", marginBottom: "8px" }}>CALIDAD QUE SE SIENTE</h3>
+              <p style={{ fontSize: "13px", color: "#888", lineHeight: 1.7, maxWidth: "260px", marginBottom: "20px" }}>Cada prenda es seleccionada con atención al detalle para que te sientas seguro y elegante.</p>
+              <a href={`https://wa.me/${config?.whatsapp || "51999999999"}`} target="_blank" rel="noreferrer" style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#0A0A0A", textDecoration: "none", borderBottom: "1px solid #0A0A0A", paddingBottom: "2px" }}>Contáctanos →</a>
+            </div>
+            <div style={{ display: "grid", gridTemplateRows: "1fr 1fr" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "20px", padding: "24px 32px", borderBottom: "1px solid #DCDCDC" }}>
+                <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "40px" }}>+200</span>
+                <span style={{ fontSize: "12px", color: "#888", lineHeight: 1.5 }}>Clientes satisfechos en {ciudad}</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "20px", padding: "24px 32px" }}>
+                <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "40px" }}>100%</span>
+                <span style={{ fontSize: "12px", color: "#888", lineHeight: 1.5 }}>Atención personalizada garantizada</span>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── CATEGORÍA ── */}
+      {view === "categoria" && (
+        <div style={{ padding: "32px 24px" }}>
+          <button onClick={() => setView("home")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", marginBottom: "24px", display: "flex", alignItems: "center", gap: "6px" }}>← Volver</button>
+          <div style={{ marginBottom: "28px", borderBottom: "1px solid #DCDCDC", paddingBottom: "16px" }}>
+            <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>
+              {filtroSub || MENU.find(m => m.key === filtroGenero)?.label || "Productos"}
+            </h2>
+            <p style={{ fontSize: "12px", color: "#888", textTransform: "uppercase", letterSpacing: "1px" }}>{filtrados.length} prendas</p>
+          </div>
+
+          {/* FILTROS DE SUBCATEGORÍA */}
+          {MENU.find(m => m.key === filtroGenero)?.sub && MENU.find(m => m.key === filtroGenero)!.sub.length > 0 && (
+            <div style={{ display: "flex", gap: "0", marginBottom: "28px", border: "1px solid #DCDCDC", overflowX: "auto" }}>
+              <button onClick={() => setFiltroSub("")} style={{ padding: "10px 20px", border: "none", borderRight: "1px solid #DCDCDC", background: filtroSub === "" ? "#0A0A0A" : "#fff", color: filtroSub === "" ? "#fff" : "#888", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>Todos</button>
+              {MENU.find(m => m.key === filtroGenero)!.sub.map(sub => (
+                <button key={sub} onClick={() => setFiltroSub(sub)} style={{ padding: "10px 20px", border: "none", borderRight: "1px solid #DCDCDC", background: filtroSub === sub ? "#0A0A0A" : "#fff", color: filtroSub === sub ? "#fff" : "#888", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>{sub}</button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
+            {filtrados.length === 0
+              ? <div style={{ gridColumn: "1/-1", padding: "48px", textAlign: "center", color: "#888" }}>No hay prendas en esta categoría</div>
+              : filtrados.map(p => <ProductCard key={p.id} p={p} />)
+            }
+          </div>
+        </div>
+      )}
+
+      {/* ── DETALLE PRODUCTO ── */}
+      {view === "producto" && selectedProduct && (
+        <div style={{ maxWidth: "900px", margin: "0 auto", padding: "32px 24px" }}>
+          <button onClick={() => setView("categoria")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", marginBottom: "28px" }}>← Volver</button>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "40px" }} className="producto-grid">
+            <div>
+              <div style={{ height: "440px", background: "#F7F6F4", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "12px", overflow: "hidden" }}>
+                {activeImage
+                  ? <img src={activeImage} alt={selectedProduct.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  : <span style={{ fontSize: "80px" }}>{selectedProduct.emoji}</span>
+                }
+              </div>
+              {(productImages.length > 0 || selectedProduct.image_url) && (
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  {selectedProduct.image_url && (
+                    <div onClick={() => setActiveImage(selectedProduct.image_url)} style={{ width: "64px", height: "64px", border: activeImage === selectedProduct.image_url ? "2px solid #0A0A0A" : "2px solid #DCDCDC", cursor: "pointer", overflow: "hidden" }}>
+                      <img src={selectedProduct.image_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </div>
+                  )}
+                  {productImages.map(img => (
+                    <div key={img.id} onClick={() => setActiveImage(img.image_url)} style={{ width: "64px", height: "64px", border: activeImage === img.image_url ? "2px solid #0A0A0A" : "2px solid #DCDCDC", cursor: "pointer", overflow: "hidden" }}>
+                      <img src={img.image_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              )}
             </div>
-          </>
-        )}
-      </div>
-
-      {/* MODAL */}
-      {modal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={e=>{if(e.target===e.currentTarget)setModal(false)}}>
-          <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
-            <h3 className="text-lg font-bold text-stone-800 mb-4">{editing?"Editar prenda":"Nueva prenda"}</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="col-span-2">
-                <label className="text-xs text-stone-400 uppercase tracking-wide">Nombre</label>
-                <input className="w-full mt-1 px-3 py-2 border border-stone-200 rounded-lg text-sm outline-none focus:border-orange-400" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Ej: Blusa Floral"/>
-              </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               <div>
-                <label className="text-xs text-stone-400 uppercase tracking-wide">Categoría</label>
-                <select aria-label="Categoría" className="w-full mt-1 px-3 py-2 border border-stone-200 rounded-lg text-sm outline-none focus:border-orange-400 bg-white" value={form.category} onChange={e=>setForm({...form,category:e.target.value,emoji:EMOJIS[e.target.value]||"👗"})}>
-                  {["Blusas","Pantalones","Vestidos","Accesorios","Abrigos","Zapatos"].map(c=><option key={c}>{c}</option>)}
-                </select>
+                <p style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", marginBottom: "6px" }}>{selectedProduct.subcategoria}</p>
+                <h1 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "36px", letterSpacing: "1px", lineHeight: 1, marginBottom: "8px" }}>{selectedProduct.name}</h1>
+                <p style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "1px" }}>S/ {selectedProduct.price}</p>
               </div>
-              <div>
-                <label className="text-xs text-stone-400 uppercase tracking-wide">Ícono</label>
-                <select aria-label="Ícono" className="w-full mt-1 px-3 py-2 border border-stone-200 rounded-lg text-sm outline-none focus:border-orange-400 bg-white" value={form.emoji} onChange={e=>setForm({...form,emoji:e.target.value})}>
-                  {["👚","👖","👗","💍","🧥","👠","👜","🧣"].map(em=><option key={em} value={em}>{em}</option>)}
-                </select>
+              {selectedProduct.description && (
+                <div style={{ borderTop: "1px solid #DCDCDC", paddingTop: "16px" }}>
+                  <p style={{ fontSize: "13px", color: "#666", lineHeight: 1.7 }}>{selectedProduct.description}</p>
+                </div>
+              )}
+              {selectedProduct.tallas?.length > 0 && (
+                <div style={{ borderTop: "1px solid #DCDCDC", paddingTop: "16px" }}>
+                  <p style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#888", marginBottom: "10px" }}>Tallas disponibles</p>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    {selectedProduct.tallas.map(t => <span key={t} style={{ padding: "6px 14px", border: "1px solid #DCDCDC", fontSize: "12px", fontWeight: 600 }}>{t}</span>)}
+                  </div>
+                </div>
+              )}
+              {selectedProduct.colores?.length > 0 && (
+                <div style={{ borderTop: "1px solid #DCDCDC", paddingTop: "16px" }}>
+                  <p style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#888", marginBottom: "10px" }}>Colores disponibles</p>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    {selectedProduct.colores.map(c => <span key={c} style={{ padding: "6px 14px", border: "1px solid #DCDCDC", fontSize: "12px", fontWeight: 500 }}>{c}</span>)}
+                  </div>
+                </div>
+              )}
+              <div style={{ borderTop: "1px solid #DCDCDC", paddingTop: "16px" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", padding: "4px 10px", background: selectedProduct.stock === 0 ? "#F5F5F5" : selectedProduct.stock < 5 ? "#FFF8E0" : "#F0F7F0", color: selectedProduct.stock === 0 ? "#888" : selectedProduct.stock < 5 ? "#996600" : "#2D6A2D" }}>
+                  {selectedProduct.stock === 0 ? "Agotado" : selectedProduct.stock < 5 ? `Últimas ${selectedProduct.stock} piezas` : `${selectedProduct.stock} disponibles`}
+                </span>
               </div>
-              <div>
-                <label className="text-xs text-stone-400 uppercase tracking-wide">Precio (S/)</label>
-                <input type="number" className="w-full mt-1 px-3 py-2 border border-stone-200 rounded-lg text-sm outline-none focus:border-orange-400" value={form.price} onChange={e=>setForm({...form,price:e.target.value})} placeholder="99"/>
-              </div>
-              <div>
-                <label className="text-xs text-stone-400 uppercase tracking-wide">Stock</label>
-                <input type="number" className="w-full mt-1 px-3 py-2 border border-stone-200 rounded-lg text-sm outline-none focus:border-orange-400" value={form.stock} onChange={e=>setForm({...form,stock:e.target.value})} placeholder="10"/>
-              </div>
-              <div className="col-span-2">
-                <label className="text-xs text-stone-400 uppercase tracking-wide">Descripción</label>
-                <textarea className="w-full mt-1 px-3 py-2 border border-stone-200 rounded-lg text-sm outline-none focus:border-orange-400 resize-none" rows={3} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="Describe la prenda..."/>
-              </div>
-            </div>
-            <div className="flex gap-2 justify-end mt-4">
-              <button onClick={()=>setModal(false)} className="px-4 py-2 rounded-lg border border-stone-200 text-sm text-stone-500">Cancelar</button>
-              <button onClick={saveProduct} className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium transition-colors">{editing?"Guardar":"Agregar"}</button>
+              {selectedProduct.stock > 0 && (
+                <a href={waLink(selectedProduct)} target="_blank" rel="noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", padding: "14px", background: "#25D366", color: "#fff", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: "pointer", textDecoration: "none" }}>
+                  💬 Consultar por WhatsApp
+                </a>
+              )}
+              <p style={{ fontSize: "11px", color: "#888", textAlign: "center" }}>Precio final negociable · Pago por billetera digital</p>
             </div>
           </div>
         </div>
       )}
+
+      {/* FOOTER */}
+      <footer style={{ background: "#0A0A0A", color: "#fff", padding: "40px 24px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "32px", marginBottom: "32px", paddingBottom: "32px", borderBottom: "1px solid #222" }}>
+          <div>
+            <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "4px", marginBottom: "8px" }}>{nombre.toUpperCase()}</div>
+            <div style={{ fontSize: "12px", color: "#555" }}>{config?.descripcion || "Moda para todos"}</div>
+          </div>
+          <div>
+            <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Mujer</h4>
+            {["Vestidos","Blusas/Camisas","Casacas"].map(c => <div key={c} onClick={() => goToCategoria("mujer", c)} style={{ fontSize: "13px", color: "#888", marginBottom: "8px", cursor: "pointer" }}>{c}</div>)}
+          </div>
+          <div>
+            <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Hombre</h4>
+            {["Camisas","Polos","Casacas","Pantalones"].map(c => <div key={c} onClick={() => goToCategoria("hombre", c)} style={{ fontSize: "13px", color: "#888", marginBottom: "8px", cursor: "pointer" }}>{c}</div>)}
+          </div>
+          <div>
+            <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Contacto</h4>
+            <div style={{ fontSize: "13px", color: "#888", marginBottom: "8px" }}>📍 {ciudad}</div>
+            <a href={`https://wa.me/${config?.whatsapp || "51999999999"}`} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 18px", background: "#25D366", color: "#fff", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none", marginTop: "4px" }}>💬 WhatsApp</a>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+          <div style={{ fontSize: "11px", color: "#555" }}>© 2025 {nombre} · Todos los derechos reservados</div>
+          <div style={{ fontSize: "11px", color: "#333" }}>Precio final negociable · Pago por billetera digital</div>
+        </div>
+      </footer>
+
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@300;400;500;600;700&display=swap');
+        * { box-sizing: border-box; }
+        @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+        @media (max-width: 640px) {
+          .hero-grid { grid-template-columns: 1fr !important; }
+          .hero-grid > div:last-child { display: none !important; }
+          .split-grid { grid-template-columns: 1fr !important; }
+          .producto-grid { grid-template-columns: 1fr !important; }
+        }
+      `}</style>
     </div>
   );
 }
