@@ -3,7 +3,6 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "../../lib/supabase";
 import { signIn, signOut, getUser } from "../../lib/auth";
 
-// ── TIPOS ──────────────────────────────────────────────
 type Producto = {
   id: number;
   name: string;
@@ -17,6 +16,17 @@ type Producto = {
   tallas: string[];
   colores: string[];
   es_nuevo: boolean;
+};
+
+type Banner = {
+  id: number;
+  imagen_url: string | null;
+  titulo: string | null;
+  subtitulo: string | null;
+  enlace: string | null;
+  posicion: string;
+  activo: boolean;
+  orden: number;
 };
 
 type ProductoImagen = {
@@ -49,17 +59,24 @@ type Form = {
   es_nuevo: boolean;
 };
 
-// ── SUBCATEGORÍAS POR GÉNERO ───────────────────────────
 const SUBCATS: Record<string, string[]> = {
   mujer: ["Vestidos", "Blusas/Camisas", "Casacas"],
   hombre: ["Camisas", "Polos", "Casacas", "Pantalones", "Bermudas/Shorts", "Chalecos"],
   accesorio: ["Billeteras", "Monederos", "Correas"],
 };
+const COLORS = {
+  black: "#222222",
+  cream: "#FAF7F2",
+  white: "#FFFFFF",
+  wood: "#B08968",
+  woodDark: "#8C6A4A",
+  border: "#DDD4C8",
+  text: "#333333",
+};
 
 const TALLAS_OPTS = ["XS", "S", "M", "L", "XL", "XXL", "Única"];
 const COLORES_OPTS = ["Negro", "Blanco", "Beige", "Azul", "Rojo", "Verde", "Rosa", "Gris", "Marrón", "Lila"];
 
-// ── COMPRESIÓN ─────────────────────────────────────────
 async function compressImage(file: File, maxWidth = 800, quality = 0.8): Promise<File> {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -87,8 +104,9 @@ export default function Admin() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
-  const [tab, setTab] = useState<"productos" | "config">("productos");
+  const [tab, setTab] = useState<"productos" | "banners" | "config">("productos");
   const [products, setProducts] = useState<Producto[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
   const [config, setConfig] = useState<Config | null>(null);
   const [configForm, setConfigForm] = useState<Partial<Config>>({});
   const [loading, setLoading] = useState(true);
@@ -105,9 +123,16 @@ export default function Admin() {
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [savingConfig, setSavingConfig] = useState(false);
   const [formError, setFormError] = useState("");
+  const [bannerModal, setBannerModal] = useState(false);
+  const [editingBanner, setEditingBanner] = useState<Banner | null>(null);
+  const [bannerForm, setBannerForm] = useState({ titulo: "", subtitulo: "", enlace: "", orden: 1, activo: true });
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [bannerPreview, setBannerPreview] = useState<string | null>(null);
+  const [savingBanner, setSavingBanner] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const extraFileRef = useRef<HTMLInputElement>(null);
   const logoRef = useRef<HTMLInputElement>(null);
+  const bannerFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { checkUser(); }, []);
 
@@ -120,12 +145,14 @@ export default function Admin() {
 
   async function fetchAll() {
     setLoading(true);
-    const [{ data: prods }, { data: conf }] = await Promise.all([
+    const [{ data: prods }, { data: conf }, { data: bans }] = await Promise.all([
       supabase.from("productos").select("*").order("es_nuevo", { ascending: false }).order("id"),
       supabase.from("config").select("*").eq("id", 1).single(),
+      supabase.from("banners").select("*").order("orden"),
     ]);
     if (prods) setProducts(prods);
     if (conf) { setConfig(conf); setConfigForm(conf); }
+    if (bans) setBanners(bans);
     setLoading(false);
   }
 
@@ -152,6 +179,32 @@ export default function Admin() {
     return data.publicUrl;
   }
 
+  // ── BANNERS ────────────────────────────────────────
+  function openBannerEdit(b: Banner) {
+    setEditingBanner(b);
+    setBannerForm({ titulo: b.titulo || "", subtitulo: b.subtitulo || "", enlace: b.enlace || "", orden: b.orden, activo: b.activo });
+    setBannerFile(null);
+    setBannerPreview(b.imagen_url || null);
+    setBannerModal(true);
+  }
+
+  async function saveBanner() {
+    if (!editingBanner) return;
+    setSavingBanner(true);
+    let imageUrl = editingBanner.imagen_url;
+    if (bannerFile) imageUrl = await uploadImage(bannerFile, "productos");
+    await supabase.from("banners").update({ ...bannerForm, imagen_url: imageUrl }).eq("id", editingBanner.id);
+    await fetchAll();
+    setSavingBanner(false);
+    setBannerModal(false);
+  }
+
+  async function toggleBanner(b: Banner) {
+    await supabase.from("banners").update({ activo: !b.activo }).eq("id", b.id);
+    setBanners(bs => bs.map(x => x.id === b.id ? { ...x, activo: !x.activo } : x));
+  }
+
+  // ── PRODUCTOS ──────────────────────────────────────
   function openAdd() {
     setEditing(null);
     setForm({ name: "", genero: "", subcategoria: "", price: "", stock: "", description: "", emoji: "👗", image_url: null, tallas: [], colores: [], es_nuevo: false });
@@ -179,19 +232,10 @@ export default function Admin() {
     if (!form.genero) { setFormError("Debes seleccionar el género"); return; }
     if (!form.subcategoria) { setFormError("Debes seleccionar la subcategoría"); return; }
     if (!form.price) { setFormError("El precio es obligatorio"); return; }
-
     setUploading(true);
     let imageUrl = form.image_url;
     if (imageFile) imageUrl = await uploadImage(imageFile, "productos");
-
-    const payload = {
-      name: form.name, genero: form.genero, subcategoria: form.subcategoria,
-      price: Number(form.price), stock: Number(form.stock),
-      description: form.description, emoji: form.emoji,
-      image_url: imageUrl, tallas: form.tallas, colores: form.colores,
-      es_nuevo: form.es_nuevo,
-    };
-
+    const payload = { name: form.name, genero: form.genero, subcategoria: form.subcategoria, price: Number(form.price), stock: Number(form.stock), description: form.description, emoji: form.emoji, image_url: imageUrl, tallas: form.tallas, colores: form.colores, es_nuevo: form.es_nuevo };
     let productId = editing;
     if (editing) {
       await supabase.from("productos").update(payload).eq("id", editing);
@@ -199,7 +243,6 @@ export default function Admin() {
       const { data } = await supabase.from("productos").insert([payload]).select();
       productId = data?.[0]?.id;
     }
-
     if (productId && extraImages.length > 0) {
       const existingCount = existingImages.length;
       for (let i = 0; i < extraImages.length; i++) {
@@ -207,7 +250,6 @@ export default function Admin() {
         if (url) await supabase.from("producto_imagenes").insert([{ producto_id: productId, image_url: url, orden: existingCount + i }]);
       }
     }
-
     await fetchAll();
     setUploading(false);
     setModal(false);
@@ -247,22 +289,75 @@ export default function Admin() {
     alert("¡Configuración guardada!");
   }
 
-  function toggleTalla(t: string) {
-    setForm(f => ({ ...f, tallas: f.tallas.includes(t) ? f.tallas.filter(x => x !== t) : [...f.tallas, t] }));
-  }
-
-  function toggleColor(c: string) {
-    setForm(f => ({ ...f, colores: f.colores.includes(c) ? f.colores.filter(x => x !== c) : [...f.colores, c] }));
-  }
+  function toggleTalla(t: string) { setForm(f => ({ ...f, tallas: f.tallas.includes(t) ? f.tallas.filter(x => x !== t) : [...f.tallas, t] })); }
+  function toggleColor(c: string) { setForm(f => ({ ...f, colores: f.colores.includes(c) ? f.colores.filter(x => x !== c) : [...f.colores, c] })); }
 
   const S = {
-    label: { display: "block", fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#888", marginBottom: "6px" } as React.CSSProperties,
-    input: { width: "100%", padding: "11px 14px", border: "1px solid #DCDCDC", borderBottom: "2px solid #0A0A0A", fontFamily: "inherit", fontSize: "13px", outline: "none", background: "#fff", color: "#0A0A0A" } as React.CSSProperties,
-    btnPrimary: { padding: "11px 24px", background: "#0A0A0A", color: "#fff", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: "pointer" } as React.CSSProperties,
-    btnSecondary: { padding: "11px 20px", background: "transparent", color: "#888", border: "1px solid #DCDCDC", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer" } as React.CSSProperties,
+    label: {
+      display: "block",
+      fontSize: "13px",
+      fontWeight: 600,
+      letterSpacing: "1px",
+      textTransform: "uppercase",
+      color: "#555",
+      marginBottom: "8px"
+    } as React.CSSProperties,
+
+    input: {
+      width: "100%",
+      padding: "12px 14px",
+      border: "1px solid #DDD4C8",
+      borderRadius: "8px",
+      fontFamily: "inherit",
+      fontSize: "15px",
+      outline: "none",
+      background: "#fff",
+      color: "#222"
+    } as React.CSSProperties,
+
+    btnPrimary: {
+      padding: "12px 24px",
+      background: "#222222",
+      color: "#fff",
+      border: "none",
+      borderRadius: "8px",
+      fontFamily: "inherit",
+      fontSize: "12px",
+      fontWeight: 700,
+      letterSpacing: "1px",
+      textTransform: "uppercase",
+      cursor: "pointer"
+    } as React.CSSProperties,
+
+    btnExit: {
+      padding: "12px 24px",
+      background: "#222222",
+      color: "#fff",
+      border: "none",
+      borderRadius: "8px",
+      fontFamily: "inherit",
+      fontSize: "12px",
+      fontWeight: 700,
+      letterSpacing: "1px",
+      textTransform: "uppercase",
+      cursor: "pointer"
+    } as React.CSSProperties,
+
+    btnSecondary: {
+      padding: "12px 20px",
+      background: "#B08968",
+      color: "#fff",
+      border: "none",
+      borderRadius: "8px",
+      fontFamily: "inherit",
+      fontSize: "12px",
+      fontWeight: 600,
+      letterSpacing: "1px",
+      textTransform: "uppercase",
+      cursor: "pointer"
+    } as React.CSSProperties,
   };
 
-  // ── LOGIN ──────────────────────────────────────────
   if (!user) return (
     <div style={{ fontFamily: "'Barlow', sans-serif", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F7F6F4" }}>
       <div style={{ width: "100%", maxWidth: "380px", background: "#fff", border: "1px solid #DCDCDC", padding: "40px 32px" }}>
@@ -278,47 +373,43 @@ export default function Admin() {
           <input value={loginPassword} onChange={e => setLoginPassword(e.target.value)} type="password" placeholder="••••••••" onKeyDown={e => e.key === "Enter" && handleLogin()} style={S.input} />
         </div>
         <button onClick={handleLogin} style={{ ...S.btnPrimary, width: "100%", padding: "13px", letterSpacing: "3px" }}>Ingresar</button>
-        <a href="/" style={{ display: "block", textAlign: "center", marginTop: "12px", fontSize: "11px", color: "#888", textDecoration: "none", letterSpacing: "1px" }}>← Volver a la tienda</a>
+        <a href="/" style={{ display: "block", textAlign: "center", marginTop: "12px", fontSize: "11px", color: "#888", textDecoration: "none" }}>← Volver a la tienda</a>
       </div>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@400;500;600;700&display=swap'); *{box-sizing:border-box}`}</style>
     </div>
   );
 
-  // ── PANEL ADMIN ────────────────────────────────────
   return (
     <div style={{ fontFamily: "'Barlow', sans-serif", background: "#F7F6F4", minHeight: "100vh" }}>
-
-      {/* TOP BAR ADMIN */}
       <div style={{ background: "#0A0A0A", color: "#fff", padding: "0 32px", height: "56px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
           <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "20px", letterSpacing: "3px" }}>L'MODAS</span>
-          <span style={{ fontSize: "11px", color: "#fff", letterSpacing: "1px", textTransform: "uppercase" }}>Panel Admin</span>
+          <span style={{ fontSize: "11px", color: "#555", letterSpacing: "1px", textTransform: "uppercase" }}>Panel Admin</span>
         </div>
         <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
-          <a href="/" target="_blank" style={{ fontSize: "14px", color: "#fff", letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none" }}>Ver tienda →</a>
-          <button onClick={handleLogout} style={{ ...S.btnSecondary, padding: "6px 14px", border: "1px solid #fff", color: "#fff" }}>Salir</button>
+          <a href="/" target="_blank" style={{ fontSize: "14px", color: "#888", letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none" }}>Ver tienda →</a>
+          <button onClick={handleLogout} style={{ ...S.btnPrimary, padding: "6px 14px", border: "1px solid #dbd5d5", color: "#fff" }}>Salir</button>
         </div>
       </div>
 
       <div style={{ maxWidth: "1000px", margin: "0 auto", padding: "32px 24px" }}>
-
-        {/* TABS */}
         <div style={{ display: "flex", gap: "0", marginBottom: "32px", borderBottom: "2px solid #DCDCDC", background: "#fff" }}>
           <button onClick={() => setTab("productos")} style={{ padding: "14px 28px", background: "none", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: "pointer", color: tab === "productos" ? "#0A0A0A" : "#888", borderBottom: tab === "productos" ? "2px solid #0A0A0A" : "2px solid transparent", marginBottom: "-2px" }}>👗 Prendas</button>
+          <button onClick={() => setTab("banners")} style={{ padding: "14px 28px", background: "none", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: "pointer", color: tab === "banners" ? "#0A0A0A" : "#888", borderBottom: tab === "banners" ? "2px solid #0A0A0A" : "2px solid transparent", marginBottom: "-2px" }}>🖼 Banners</button>
           <button onClick={() => setTab("config")} style={{ padding: "14px 28px", background: "none", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", cursor: "pointer", color: tab === "config" ? "#0A0A0A" : "#888", borderBottom: tab === "config" ? "2px solid #0A0A0A" : "2px solid transparent", marginBottom: "-2px" }}>🏪 Mi tienda</button>
         </div>
 
-        {/* ── TAB PRODUCTOS ── */}
+        {/* ── PRODUCTOS ── */}
         {tab === "productos" && (
           <>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
-              <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "2px",color: "#0A0A0A" }}>Gestión de prendas ({products.length})</h2>
+              <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "2px", color: "#0A0A0A" }}>Gestión de prendas ({products.length})</h2>
               <button onClick={openAdd} style={S.btnPrimary}>+ Agregar prenda</button>
             </div>
             <div style={{ overflowX: "auto", background: "#fff", border: "1px solid #DCDCDC" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "700px" }}>
                 <thead>
-                  <tr>{["Foto","Prenda","Género","Subcategoría","Precio","Stock","Nuevo","Acciones"].map(h => (
+                  <tr>{["Foto", "Prenda", "Género", "Subcategoría", "Precio", "Stock", "Nuevo", "Acciones"].map(h => (
                     <th key={h} style={{ padding: "12px 14px", textAlign: "left", fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#888", background: "#F7F6F4", borderBottom: "1px solid #DCDCDC" }}>{h}</th>
                   ))}</tr>
                 </thead>
@@ -330,28 +421,28 @@ export default function Admin() {
                           {p.image_url ? <img src={p.image_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: "20px" }}>{p.emoji}</span>}
                         </div>
                       </td>
-                      <td style={{ padding: "10px 14px", fontWeight: 500, fontSize: "13px" }}>{p.name}</td>
+                      <td style={{ padding: "10px 14px", fontWeight: 500, fontSize: "13px", color: "#0A0A0A" }}>{p.name}</td>
                       <td style={{ padding: "10px 14px" }}>
                         <span style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", padding: "3px 8px", background: p.genero === "mujer" ? "#FFE5EF" : p.genero === "hombre" ? "#E5EEFF" : "#E5F5EE", color: p.genero === "mujer" ? "#CC3366" : p.genero === "hombre" ? "#3366CC" : "#336644" }}>{p.genero}</span>
                       </td>
-                      <td style={{ padding: "10px 14px", fontSize: "11px", color: "#888", textTransform: "uppercase", letterSpacing: "1px" }}>{p.subcategoria}</td>
-                      <td style={{ padding: "10px 14px", fontFamily: "'Bebas Neue', sans-serif", fontSize: "17px" }}>S/ {p.price}</td>
+                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#0A0A0A", textTransform: "uppercase", letterSpacing: "1px" }}>{p.subcategoria}</td>
+                      <td style={{ padding: "10px 14px", fontFamily: "'Bebas Neue', sans-serif", fontSize: "17px", color: "#0A0A0A" }}>S/ {p.price}</td>
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                          <button onClick={() => changeStock(p.id, -1)} style={{ width: "22px", height: "22px", border: "1px solid #DCDCDC", background: "#fff", cursor: "pointer", fontSize: "13px" }}>−</button>
-                          <span style={{ fontWeight: 600, minWidth: "20px", textAlign: "center", color: p.stock === 0 ? "#AA2222" : p.stock < 5 ? "#996600" : "#0A0A0A" }}>{p.stock}</span>
-                          <button onClick={() => changeStock(p.id, 1)} style={{ width: "22px", height: "22px", border: "1px solid #DCDCDC", background: "#fff", cursor: "pointer", fontSize: "13px" }}>+</button>
+                          <button onClick={() => changeStock(p.id, -1)} style={{ width: "22px", height: "22px", border: "1px solid #DCDCDC", background: "#fff", cursor: "pointer", color: "#0A0A0A" }}>−</button>
+                          <span style={{ fontWeight: 600, minWidth: "20px", textAlign: "center", color: p.stock === 0 ? "#AA2222" : p.stock < 5 ? "#cac705" : "#0A0A0A" }}>{p.stock}</span>
+                          <button onClick={() => changeStock(p.id, 1)} style={{ width: "22px", height: "22px", border: "1px solid #DCDCDC", background: "#fff", cursor: "pointer", color: "#0A0A0A" }}>+</button>
                         </div>
                       </td>
                       <td style={{ padding: "10px 14px" }}>
-                        <button onClick={() => toggleNuevo(p)} style={{ padding: "4px 10px", border: p.es_nuevo ? "none" : "1px solid #DCDCDC", background: p.es_nuevo ? "#0A0A0A" : "#fff", color: p.es_nuevo ? "#fff" : "#888", fontFamily: "inherit", fontSize: "10px", fontWeight: 700, letterSpacing: "1px", cursor: "pointer" }}>
+                        <button onClick={() => toggleNuevo(p)} style={{ padding: "4px 10px", border: p.es_nuevo ? "none" : "1px solid #0A0A0A", background: p.es_nuevo ? "#0A0A0A" : "#fff", color: p.es_nuevo ? "#fff" : "#0A0A0A", fontFamily: "inherit", fontSize: "10px", fontWeight: 700, letterSpacing: "1px", cursor: "pointer" }}>
                           {p.es_nuevo ? "⭐ Nuevo" : "Marcar"}
                         </button>
                       </td>
                       <td style={{ padding: "10px 14px" }}>
                         <div style={{ display: "flex", gap: "4px" }}>
-                          <button onClick={() => openEdit(p)} style={{ padding: "4px 10px", border: "1px solid #DCDCDC", background: "#fff", fontFamily: "inherit", fontSize: "10px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", color: "#888" }}>Editar</button>
-                          <button onClick={() => deleteProduct(p.id)} style={{ padding: "4px 10px", border: "1px solid #FFCCCC", background: "#fff", fontFamily: "inherit", fontSize: "10px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", color: "#AA2222" }}>Eliminar</button>
+                          <button onClick={() => openEdit(p)} style={{ padding: "4px 10px", border: "1px solid #1a4beb", background: "#fff", fontFamily: "inherit", fontSize: "10px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", color: "#050d85" }}>Editar</button>
+                          <button onClick={() => deleteProduct(p.id)} style={{ padding: "4px 10px", border: "1px solid #a82020", background: "#fff", fontFamily: "inherit", fontSize: "10px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", color: "#AA2222" }}>Eliminar</button>
                         </div>
                       </td>
                     </tr>
@@ -362,10 +453,50 @@ export default function Admin() {
           </>
         )}
 
-        {/* ── TAB CONFIG ── */}
+        {/* ── BANNERS ── */}
+        {tab === "banners" && (
+          <>
+            <div style={{ marginBottom: "20px" }}>
+              <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "2px", color: "#0A0A0A", marginBottom: "6px" }}>Gestión de banners</h2>
+              <p style={{ fontSize: "13px", color: "#888" }}>Los banners aparecen en el hero de la página principal. El <strong>orden</strong> determina la posición: 1 = izquierda grande, 2 = arriba derecha, 3 = abajo izquierda, 4 = abajo derecha.</p>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "16px" }}>
+              {banners.map(b => (
+                <div key={b.id} style={{ background: "#fff", border: "1px solid #DCDCDC", overflow: "hidden" }}>
+                  {/* Preview del banner */}
+                  <div style={{ height: "160px", background: "#111", position: "relative", overflow: "hidden" }}>
+                    {b.imagen_url
+                      ? <img src={b.imagen_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.75 }} />
+                      : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "32px", opacity: 0.3 }}>🖼</div>
+                    }
+                    <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.1) 60%)" }} />
+                    <div style={{ position: "absolute", top: "8px", left: "8px", background: "#0A0A0A", color: "#fff", padding: "2px 8px", fontSize: "10px", fontWeight: 700, letterSpacing: "1px" }}>
+                      Posición {b.orden}
+                    </div>
+                    {b.titulo && <span style={{ position: "absolute", bottom: "10px", left: "10px", fontFamily: "'Bebas Neue', sans-serif", fontSize: "18px", color: "#fff", letterSpacing: "1px" }}>{b.titulo}</span>}
+                    {!b.activo && <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }}><span style={{ color: "#fff", fontSize: "11px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Inactivo</span></div>}
+                  </div>
+                  <div style={{ padding: "12px" }}>
+                    {b.subtitulo && <p style={{ fontSize: "10px", color: "#B8960C", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", marginBottom: "4px" }}>{b.subtitulo}</p>}
+                    <p style={{ fontSize: "12px", color: "#888", marginBottom: "10px" }}>Enlace: {b.enlace || "—"}</p>
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      <button onClick={() => openBannerEdit(b)} style={{ ...S.btnSecondary, padding: "6px 12px", fontSize: "10px", flex: 1 }}>Editar</button>
+                      <button onClick={() => toggleBanner(b)} style={{ padding: "6px 12px", border: "1px solid #DCDCDC", background: b.activo ? "#F7F6F4" : "#0A0A0A", color: b.activo ? "#888" : "#fff", fontFamily: "inherit", fontSize: "10px", fontWeight: 600, cursor: "pointer", flex: 1 }}>
+                        {b.activo ? "Desactivar" : "Activar"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* ── CONFIG ── */}
         {tab === "config" && (
           <>
-            <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "2px", marginBottom: "28px" }}>Configuración de la tienda</h2>
+            <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "2px", color: "#0A0A0A", marginBottom: "28px" }}>Configuración de la tienda</h2>
             <div style={{ maxWidth: "560px", background: "#fff", padding: "28px", border: "1px solid #DCDCDC", display: "flex", flexDirection: "column", gap: "18px" }}>
               <div>
                 <label style={S.label}>Logo de la tienda</label>
@@ -399,34 +530,96 @@ export default function Admin() {
         )}
       </div>
 
-      {/* ── MODAL ── */}
-      {modal && (
-        <div onClick={e => { if (e.target === e.currentTarget) setModal(false); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "16px" }}>
-          <div style={{ background: "#fff", width: "100%", maxWidth: "540px", maxHeight: "92vh", overflowY: "auto", border: "1px solid #DCDCDC" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 24px", borderBottom: "1px solid #DCDCDC", position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>
-              <h3 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "22px", letterSpacing: "2px", color:"#0A0A0A" }}>{editing ? "EDITAR PRENDA" : "NUEVA PRENDA"}</h3>
-              <button onClick={() => setModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#888" }}>✕</button>
+      {/* ── MODAL BANNER ── */}
+      {bannerModal && editingBanner && (
+        <div onClick={e => { if (e.target === e.currentTarget) setBannerModal(false); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "16px" }}>
+          <div style={{ background: "#fff", width: "100%", maxWidth: "480px", border: "1px solid #DCDCDC" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 24px", borderBottom: "1px solid #DCDCDC" }}>
+              <h3 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "22px", letterSpacing: "2px" }}>EDITAR BANNER</h3>
+              <button onClick={() => setBannerModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#888" }}>✕</button>
             </div>
             <div style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "14px" }}>
 
-              {formError && <div style={{ background: "#FFF5F5", border: "1px solid #FFCCCC", color: "#AA2222", padding: "10px 14px", fontSize: "13px" }}>{formError}</div>}
-
-              {/* FOTO PRINCIPAL */}
+              {/* FOTO DEL BANNER */}
               <div>
-                <label style={S.label}>Foto principal <span style={{ color: "#B8960C", fontWeight: 400, textTransform: "none", fontSize:"12px" }}>· Se comprime automáticamente</span></label>
+                <label style={S.label}>Foto del banner <span style={{ color: "#B8960C", fontWeight: 400, textTransform: "none" }}>· Foto de modelo o promoción</span></label>
                 <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                  <div style={{ width: "80px", height: "80px", background: "#F7F6F4", border: "1px solid #DCDCDC", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  <div style={{ width: "100px", height: "70px", background: "#111", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, position: "relative" }}>
+                    {bannerPreview
+                      ? <img src={bannerPreview} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      : <span style={{ fontSize: "24px", opacity: 0.3 }}>🖼</span>
+                    }
+                  </div>
+                  <div>
+                    <input ref={bannerFileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; if (f) { setBannerFile(f); setBannerPreview(URL.createObjectURL(f)); } }} />
+                    <button onClick={() => bannerFileRef.current?.click()} style={S.btnSecondary}>Seleccionar foto</button>
+                    <p style={{ fontSize: "11px", color: "#888", marginTop: "4px" }}>Recomendado: foto vertical de modelo</p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label style={S.label}>Título</label>
+                <input value={bannerForm.titulo} onChange={e => setBannerForm({ ...bannerForm, titulo: e.target.value })} placeholder="Ej: MUJER" style={S.input} />
+              </div>
+              <div>
+                <label style={S.label}>Subtítulo / Promoción</label>
+                <input value={bannerForm.subtitulo} onChange={e => setBannerForm({ ...bannerForm, subtitulo: e.target.value })} placeholder="Ej: Nueva colección · Hasta 20% off" style={S.input} />
+              </div>
+              <div>
+                <label style={S.label}>Enlace (al hacer clic va a...)</label>
+                <select value={bannerForm.enlace} onChange={e => setBannerForm({ ...bannerForm, enlace: e.target.value })} style={S.input}>
+                  <option value="">Sin enlace</option>
+                  <option value="mujer">Mujer</option>
+                  <option value="hombre">Hombre</option>
+                  <option value="accesorio">Accesorios</option>
+                  <option value="nuevo">Lo Nuevo</option>
+                </select>
+              </div>
+              <div>
+                <label style={S.label}>Orden (posición en el hero)</label>
+                <select value={bannerForm.orden} onChange={e => setBannerForm({ ...bannerForm, orden: Number(e.target.value) })} style={S.input}>
+                  <option value={1}>1 — Izquierda grande</option>
+                  <option value={2}>2 — Arriba derecha</option>
+                  <option value={3}>3 — Abajo centro</option>
+                  <option value={4}>4 — Abajo derecha</option>
+                </select>
+              </div>
+
+              <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", paddingTop: "16px", borderTop: "1px solid #DCDCDC" }}>
+                <button onClick={() => setBannerModal(false)} style={S.btnSecondary}>Cancelar</button>
+                <button onClick={saveBanner} disabled={savingBanner} style={{ ...S.btnPrimary, opacity: savingBanner ? 0.6 : 1 }}>
+                  {savingBanner ? "Guardando..." : "Guardar banner"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL PRODUCTO ── */}
+      {modal && (
+        <div onClick={e => { if (e.target === e.currentTarget) setModal(false); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "16px" }}>
+          <div style={{ background: "#FAF7F2", borderRadius: "14px", boxShadow: "0 20px 60px rgba(0,0,0,.20)", color: "#fff", width: "100%", maxWidth: "540px", maxHeight: "92vh", overflow: "hidden", border: "1px solid #DCDCDC" }}>
+            <div className="modal-box" style={{maxHeight: "92vh",overflowY: "auto"}}> 
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 24px", borderBottom: "none", position: "sticky", top: 0, background: "#222222", zIndex: 1 }}>
+              <h3 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "24px", letterSpacing: "3px", color: "#fff" }}>{editing ? "EDITAR PRENDA" : "NUEVA PRENDA"}</h3>
+              <button onClick={() => setModal(false)} style={{ background: "none", border: "none", fontSize: "20px", cursor: "pointer", color: "#fff" }}>✕</button>
+            </div>
+            <div style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "14px" }}>
+              {formError && <div style={{ background: "#FFF5F5", border: "1px solid #FFCCCC", color: "#AA2222", padding: "10px 14px", fontSize: "13px" }}>{formError}</div>}
+              <div>
+                <label style={S.label}>Foto principal <span style={{ color: "#B8960C", fontWeight: 400, textTransform: "none" }}>· Se comprime automáticamente</span></label>
+                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                  <div style={{ width: "80px", height: "80px", background: "#fff", border: "2px dashed #B08968", borderRadius: "10px", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                     {imagePreview ? <img src={imagePreview} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: "32px" }}>{form.emoji}</span>}
                   </div>
                   <div>
                     <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; if (f) { setImageFile(f); setImagePreview(URL.createObjectURL(f)); } }} />
                     <button onClick={() => fileRef.current?.click()} style={S.btnSecondary}>Seleccionar foto</button>
-                    <p style={{ fontSize: "11px", color: "#888", marginTop: "4px" }}>JPG, PNG o WebP</p>
                   </div>
                 </div>
               </div>
-
-              {/* FOTOS EXTRA */}
               <div>
                 <label style={S.label}>Fotos adicionales</label>
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "8px" }}>
@@ -441,14 +634,10 @@ export default function Admin() {
                 <input ref={extraFileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => { const files = Array.from(e.target.files || []); setExtraImages(p => [...p, ...files]); setExtraPreviews(p => [...p, ...files.map(f => URL.createObjectURL(f))]); }} />
                 <button onClick={() => extraFileRef.current?.click()} style={S.btnSecondary}>+ Agregar fotos</button>
               </div>
-
-              {/* NOMBRE */}
               <div>
                 <label style={S.label}>Nombre <span style={{ color: "#AA2222" }}>*</span></label>
                 <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Ej: Vestido Elegante Negro" style={S.input} />
               </div>
-
-              {/* GÉNERO Y SUBCATEGORÍA */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                 <div>
                   <label style={S.label}>Género <span style={{ color: "#AA2222" }}>*</span></label>
@@ -466,10 +655,6 @@ export default function Admin() {
                     {(SUBCATS[form.genero] || []).map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
-              </div>
-
-              {/* PRECIO Y STOCK */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                 <div>
                   <label style={S.label}>Precio (S/) <span style={{ color: "#AA2222" }}>*</span></label>
                   <input type="number" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} placeholder="150" style={S.input} />
@@ -479,45 +664,67 @@ export default function Admin() {
                   <input type="number" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} placeholder="10" style={S.input} />
                 </div>
               </div>
-
-              {/* DESCRIPCIÓN */}
               <div>
                 <label style={S.label}>Descripción</label>
                 <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Describe la prenda..." style={S.input} />
               </div>
-
-              {/* ES NUEVO */}
-              <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "12px 14px", border: "1px solid #DCDCDC", background: form.es_nuevo ? "#F7F6F4" : "#fff" }}>
+              <div style={{
+                display: "flex", alignItems: "center", gap: "12px", padding: "14px", border: form.es_nuevo ? "1px solid #B08968" : "1px solid #DDD4C8", background: form.es_nuevo ? "rgba(176,137,104,.12)" : "#fff", borderRadius: "8px"
+              }}>
                 <input type="checkbox" id="es_nuevo" checked={form.es_nuevo} onChange={e => setForm({ ...form, es_nuevo: e.target.checked })} style={{ width: "18px", height: "18px", cursor: "pointer" }} />
-                <label htmlFor="es_nuevo" style={{ fontSize: "13px", fontWeight: 500, cursor: "pointer" , color:"#111"}}>⭐ Marcar como <strong>Nuevo</strong> — aparece primero en el home y en "Lo Nuevo"</label>
+                <label htmlFor="es_nuevo" style={{ fontSize: "13px", fontWeight: 500,color:"#111", cursor: "pointer" }}>⭐ Marcar como <strong>Nuevo</strong> — aparece primero en el home</label>
               </div>
-
-              {/* TALLAS */}
               <div>
                 <label style={S.label}>Tallas disponibles</label>
                 <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                   {TALLAS_OPTS.map(t => (
-                    <button key={t} onClick={() => toggleTalla(t)} style={{ padding: "6px 12px", border: form.tallas.includes(t) ? "2px solid #0A0A0A" : "1px solid #DCDCDC", background: form.tallas.includes(t) ? "#0A0A0A" : "#fff", color: form.tallas.includes(t) ? "#fff" : "#888", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, cursor: "pointer" }}>{t}</button>
+                    <button key={t} onClick={() => toggleTalla(t)} style={{
+                      padding: "6px 12px",
+                      border: form.tallas.includes(t)
+                        ? "1px solid #B08968"
+                        : "1px solid #E6DDD2",
+                      background: form.tallas.includes(t)
+                        ? "#B08968"
+                        : "#fff",
+                      color: form.tallas.includes(t) ? "#fff" : "#666",
+                      fontFamily: "inherit",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      borderRadius: "6px"
+                    }}>{t}</button>
                   ))}
                 </div>
               </div>
-
-              {/* COLORES */}
               <div>
                 <label style={S.label}>Colores disponibles</label>
                 <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
                   {COLORES_OPTS.map(c => (
-                    <button key={c} onClick={() => toggleColor(c)} style={{ padding: "6px 12px", border: form.colores.includes(c) ? "2px solid #0A0A0A" : "1px solid #DCDCDC", background: form.colores.includes(c) ? "#0A0A0A" : "#fff", color: form.colores.includes(c) ? "#fff" : "#888", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, cursor: "pointer" }}>{c}</button>
+                    <button key={c} onClick={() => toggleColor(c)} style={{
+                      padding: "6px 12px",
+                      border: form.tallas.includes(c)
+                        ? "1px solid #B08968"
+                        : "1px solid #E6DDD2",
+                      background: form.tallas.includes(c)
+                        ? "#B08968"
+                        : "#fff",
+                      color: form.tallas.includes(c) ? "#fff" : "#666",
+                      fontFamily: "inherit",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      borderRadius: "6px"
+                    }}>{c}</button>
                   ))}
                 </div>
               </div>
-
-              <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", paddingTop: "16px", borderTop: "1px solid #DCDCDC" }}>
+              <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", paddingTop: "16px", borderTop: "1px solid #E6DDD2" }}>
                 <button onClick={() => setModal(false)} style={S.btnSecondary}>Cancelar</button>
                 <button onClick={saveProduct} disabled={uploading} style={{ ...S.btnPrimary, opacity: uploading ? 0.6 : 1 }}>
                   {uploading ? "Guardando..." : editing ? "Guardar cambios" : "Agregar prenda"}
                 </button>
               </div>
+            </div>
             </div>
           </div>
         </div>

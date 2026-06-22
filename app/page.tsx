@@ -18,6 +18,17 @@ type Producto = {
   es_nuevo: boolean;
 };
 
+type Banner = {
+  id: number;
+  imagen_url: string | null;
+  titulo: string | null;
+  subtitulo: string | null;
+  enlace: string | null;
+  posicion: string;
+  activo: boolean;
+  orden: number;
+};
+
 type Config = {
   nombre: string;
   whatsapp: string;
@@ -33,32 +44,16 @@ type ProductoImagen = {
   orden: number;
 };
 
-// ── MEGA MENU ──────────────────────────────────────────
 const MENU = [
-  {
-    label: "Lo Nuevo",
-    key: "nuevo",
-    sub: [],
-  },
-  {
-    label: "Mujer",
-    key: "mujer",
-    sub: ["Vestidos", "Blusas/Camisas", "Casacas"],
-  },
-  {
-    label: "Hombre",
-    key: "hombre",
-    sub: ["Camisas", "Polos", "Casacas", "Pantalones", "Bermudas/Shorts", "Chalecos"],
-  },
-  {
-    label: "Accesorios",
-    key: "accesorio",
-    sub: ["Billeteras", "Monederos", "Correas"],
-  },
+  { label: "Lo Nuevo", key: "nuevo", sub: [] },
+  { label: "Mujer", key: "mujer", sub: ["Vestidos", "Blusas/Camisas", "Casacas"] },
+  { label: "Hombre", key: "hombre", sub: ["Camisas", "Polos", "Casacas", "Pantalones", "Bermudas/Shorts", "Chalecos"] },
+  { label: "Accesorios", key: "accesorio", sub: ["Billeteras", "Monederos", "Correas"] },
 ];
 
 export default function Store() {
   const [products, setProducts] = useState<Producto[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
   const [config, setConfig] = useState<Config | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
@@ -73,12 +68,14 @@ export default function Store() {
 
   async function fetchAll() {
     setLoading(true);
-    const [{ data: prods }, { data: conf }] = await Promise.all([
+    const [{ data: prods }, { data: conf }, { data: bans }] = await Promise.all([
       supabase.from("productos").select("*").order("es_nuevo", { ascending: false }).order("id"),
       supabase.from("config").select("*").eq("id", 1).single(),
+      supabase.from("banners").select("*").eq("activo", true).order("orden"),
     ]);
     if (prods) setProducts(prods);
     if (conf) setConfig(conf);
+    if (bans) setBanners(bans);
     setLoading(false);
   }
 
@@ -114,20 +111,54 @@ export default function Store() {
   const nombre = config?.nombre || "L'modas";
   const ciudad = config?.ciudad || "Tacna, Perú";
 
+  // Banners ordenados
+  const b1 = banners[0]; // cuadrante grande izquierdo
+  const b2 = banners[1]; // cuadrante superior derecho
+  const b3 = banners[2]; // cuadrante inferior derecho izquierdo
+  const b4 = banners[3]; // cuadrante inferior derecho derecho
+
   function waLink(p: Producto) {
     const wa = config?.whatsapp || "51999999999";
     const msg = encodeURIComponent(`Hola! Me interesa: *${p.name}* (S/ ${p.price}). ¿Está disponible?`);
     return `https://wa.me/${wa}?text=${msg}`;
   }
 
+  // ── BLOQUE DE BANNER ──────────────────────────────
+  function BannerBlock({ banner, onClick, style }: { banner?: Banner, onClick?: () => void, style?: React.CSSProperties }) {
+    return (
+      <div onClick={onClick} style={{ position: "relative", overflow: "hidden", cursor: onClick ? "pointer" : "default", background: "#111", ...style }}>
+        {banner?.imagen_url && (
+          <img src={banner.imagen_url} alt={banner.titulo || ""} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.75 }} />
+        )}
+        {/* Overlay oscuro para que el texto se lea bien */}
+        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to top, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.1) 60%)" }} />
+        {/* Texto del banner */}
+        <div style={{ position: "absolute", bottom: "16px", left: "16px", zIndex: 2 }}>
+          {banner?.subtitulo && (
+            <p style={{ fontSize: "10px", letterSpacing: "2px", textTransform: "uppercase", color: "#B8960C", marginBottom: "4px", fontWeight: 600 }}>{banner.subtitulo}</p>
+          )}
+          {banner?.titulo && (
+            <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "24px", color: "#fff", letterSpacing: "2px", lineHeight: 1 }}>{banner.titulo}</span>
+          )}
+        </div>
+        {/* Badge si no hay imagen */}
+        {!banner?.imagen_url && (
+          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "48px", opacity: 0.3 }}>
+            🖼
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // ── CARD DE PRODUCTO ──────────────────────────────
   function ProductCard({ p }: { p: Producto }) {
     return (
       <div onClick={() => openProduct(p)} style={{ background: "#fff", cursor: "pointer", border: "1px solid #DCDCDC" }}>
-        <div style={{ height: "280px", background: "#F7F6F4", position: "relative", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ height: "280px", background: "#F7F6F4", position: "relative", overflow: "hidden" }}>
           {p.image_url
-            ? <img src={p.image_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover", transition: "transform .3s" }} />
-            : <span style={{ fontSize: "64px" }}>{p.emoji}</span>
+            ? <img src={p.image_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "64px" }}>{p.emoji}</div>
           }
           {p.es_nuevo && <span style={{ position: "absolute", top: 0, left: 0, background: "#0A0A0A", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Nuevo</span>}
           {p.stock === 0 && <span style={{ position: "absolute", top: 0, left: 0, background: "#888", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Agotado</span>}
@@ -142,7 +173,6 @@ export default function Store() {
     );
   }
 
-  // ── SECCIÓN DE PRODUCTOS ───────────────────────────
   function ProductSection({ title, items, genero }: { title: string, items: Producto[], genero: string }) {
     if (items.length === 0) return null;
     return (
@@ -168,7 +198,6 @@ export default function Store() {
 
       {/* NAV */}
       <nav style={{ background: "#fff", borderBottom: "1px solid #DCDCDC", position: "sticky", top: 0, zIndex: 100 }}>
-        {/* NAV TOP */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 32px", height: "64px" }}>
           <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "26px", letterSpacing: "4px", cursor: "pointer" }} onClick={() => setView("home")}>
             {config?.logo_url
@@ -176,31 +205,23 @@ export default function Store() {
               : nombre.toUpperCase()
             }
           </div>
-          <div style={{ display: "flex", gap: "16px", alignItems: "center" }}>
-            <a href="/admin" style={{ background: "#0A0A0A", color: "#fff", padding: "8px 16px", fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none" }}>Admin</a>
-          </div>
+          <a href="/admin" style={{ background: "#0A0A0A", color: "#fff", padding: "8px 16px", fontSize: "11px", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none" }}>Admin</a>
         </div>
 
         {/* MEGA MENU */}
-        <div style={{ display: "flex", borderTop: "1px solid #DCDCDC" }}
-          onMouseLeave={() => setActiveMenu(null)}>
+        <div style={{ display: "flex", borderTop: "1px solid #DCDCDC" }} onMouseLeave={() => setActiveMenu(null)}>
           {MENU.map(item => (
-            <div key={item.key} style={{ position: "relative" }}
-              onMouseEnter={() => setActiveMenu(item.key)}>
-              <button
-                onClick={() => goToCategoria(item.key)}
-                style={{ padding: "14px 24px", background: "none", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: activeMenu === item.key ? "#0A0A0A" : "#888", cursor: "pointer", borderBottom: activeMenu === item.key ? "2px solid #0A0A0A" : "2px solid transparent", transition: "all .2s" }}>
+            <div key={item.key} style={{ position: "relative" }} onMouseEnter={() => setActiveMenu(item.key)}>
+              <button onClick={() => goToCategoria(item.key)} style={{ padding: "14px 24px", background: "none", border: "none", fontFamily: "inherit", fontSize: "12px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: activeMenu === item.key ? "#0A0A0A" : "#444", cursor: "pointer", borderBottom: activeMenu === item.key ? "2px solid #0A0A0A" : "2px solid transparent", transition: "all .2s" }}>
                 {item.label}
               </button>
-
-              {/* DROPDOWN */}
               {activeMenu === item.key && item.sub.length > 0 && (
                 <div style={{ position: "absolute", top: "100%", left: 0, background: "#fff", border: "1px solid #DCDCDC", borderTop: "none", minWidth: "200px", zIndex: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.08)" }}>
                   {item.sub.map(sub => (
                     <button key={sub} onClick={() => goToCategoria(item.key, sub)}
-                      style={{ display: "block", width: "100%", padding: "12px 20px", background: "none", border: "none", borderBottom: "1px solid #F5F5F5", fontFamily: "inherit", fontSize: "12px", fontWeight: 500, letterSpacing: "1px", textTransform: "uppercase", color: "#666", cursor: "pointer", textAlign: "left", transition: "all .2s" }}
+                      style={{ display: "block", width: "100%", padding: "12px 20px", background: "none", border: "none", borderBottom: "1px solid #F5F5F5", fontFamily: "inherit", fontSize: "12px", fontWeight: 500, letterSpacing: "1px", textTransform: "uppercase", color: "#444", cursor: "pointer", textAlign: "left", transition: "all .2s" }}
                       onMouseEnter={e => { (e.target as HTMLElement).style.background = "#F7F6F4"; (e.target as HTMLElement).style.color = "#0A0A0A"; }}
-                      onMouseLeave={e => { (e.target as HTMLElement).style.background = "none"; (e.target as HTMLElement).style.color = "#666"; }}>
+                      onMouseLeave={e => { (e.target as HTMLElement).style.background = "none"; (e.target as HTMLElement).style.color = "#444"; }}>
                       {sub}
                     </button>
                   ))}
@@ -214,46 +235,39 @@ export default function Store() {
       {/* ── HOME ── */}
       {view === "home" && (
         <>
-          {/* HERO */}
+          {/* HERO CON BANNERS */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", minHeight: "520px", background: "#0A0A0A" }} className="hero-grid">
-            <div style={{ background: "#F7F6F4", padding: "64px 48px", display: "flex", flexDirection: "column", justifyContent: "center", gap: "20px", position: "relative", overflow: "hidden" }}>
-              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "200px", opacity: 0.04 }}>👗</div>
-              <div style={{ position: "relative", zIndex: 2 }}>
-                <p style={{ fontSize: "11px", letterSpacing: "3px", textTransform: "uppercase", color: "#B8960C", marginBottom: "12px", fontWeight: 600 }}>Nueva colección 2026</p>
-                <h1 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "clamp(56px, 9vw, 88px)", lineHeight: 0.9, letterSpacing: "2px", color: "#0A0A0A", marginBottom: "20px" }}>DEFINE<br/>TU<br/>ESTILO</h1>
-                <p style={{ fontSize: "16px", color: "#888", lineHeight: 1.8, maxWidth: "300px", marginBottom: "28px" }}>Ropa elegante, casual y juvenil para la mujer y el hombre moderno de {ciudad}.</p>
-                <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                  <button onClick={() => goToCategoria("mujer")} style={{ padding: "13px 28px", background: "#0A0A0A", color: "#fff", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 700, letterSpacing: "3px", textTransform: "uppercase", cursor: "pointer" }}>Mujer →</button>
-                  <button onClick={() => goToCategoria("hombre")} style={{ padding: "13px 28px", background: "transparent", color: "#0A0A0A", border: "1px solid #0A0A0A", fontFamily: "inherit", fontSize: "11px", fontWeight: 700, letterSpacing: "3px", textTransform: "uppercase", cursor: "pointer" }}>Hombre →</button>
-                </div>
+
+            {/* BANNER PRINCIPAL - cuadrante izquierdo grande */}
+            <BannerBlock
+              banner={b1}
+              onClick={() => b1?.enlace && goToCategoria(b1.enlace)}
+              style={{ minHeight: "520px" }}
+            />
+
+            {/* CUADRANTE DERECHO - 3 banners */}
+            <div style={{ display: "grid", gridTemplateRows: "1fr 1fr", background: "#0A0A0A" }}>
+
+              {/* Banner superior derecho */}
+              <BannerBlock
+                banner={b2}
+                onClick={() => b2?.enlace && goToCategoria(b2.enlace)}
+                style={{ borderBottom: "1px solid #222", borderLeft: "1px solid #222" }}
+              />
+
+              {/* Dos banners inferiores */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
+                <BannerBlock
+                  banner={b3}
+                  onClick={() => b3?.enlace && goToCategoria(b3.enlace)}
+                  style={{ borderRight: "1px solid #222", borderLeft: "1px solid #222" }}
+                />
+                <BannerBlock
+                  banner={b4}
+                  onClick={() => b4?.enlace && goToCategoria(b4.enlace)}
+                />
               </div>
             </div>
-            <div style={{ display: "grid", gridTemplateRows: "1fr 1fr", background: "#0A0A0A" }}>
-  <div style={{ position: "relative", overflow: "hidden", borderBottom: "1px solid #222" }}>
-    {products.find(p => p.genero === "mujer")?.image_url
-      ? <img src={products.find(p => p.genero === "mujer")!.image_url!} alt="Mujer" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
-      : <div style={{ width: "100%", height: "100%", background: "#111", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "80px" }}>👗</div>
-    }
-    <span style={{ position: "absolute", top: "12px", right: "12px", background: "#fff", color: "#0A0A0A", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>New Arrival</span>
-    <span style={{ position: "absolute", bottom: "12px", left: "12px", fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", color: "#fff", letterSpacing: "2px" }}>MUJER</span>
-  </div>
-  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr" }}>
-    <div onClick={() => goToCategoria("hombre")} style={{ position: "relative", overflow: "hidden", borderRight: "1px solid #222", cursor: "pointer" }}>
-      {products.find(p => p.genero === "hombre")?.image_url
-        ? <img src={products.find(p => p.genero === "hombre")!.image_url!} alt="Hombre" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
-        : <div style={{ width: "100%", height: "100%", background: "#1a1a1a", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "48px" }}>👔</div>
-      }
-      <span style={{ position: "absolute", bottom: "10px", left: "10px", background: "#B8960C", color: "#fff", padding: "3px 8px", fontSize: "9px", fontWeight: 700, textTransform: "uppercase" }}>Hombre</span>
-    </div>
-    <div onClick={() => goToCategoria("accesorio")} style={{ position: "relative", overflow: "hidden", cursor: "pointer" }}>
-      {products.find(p => p.genero === "accesorio")?.image_url
-        ? <img src={products.find(p => p.genero === "accesorio")!.image_url!} alt="Accesorios" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }} />
-        : <div style={{ width: "100%", height: "100%", background: "#1a1a1a", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "48px" }}>💼</div>
-      }
-      <span style={{ position: "absolute", bottom: "10px", left: "10px", background: "#B8960C", color: "#fff", padding: "3px 8px", fontSize: "9px", fontWeight: 700, textTransform: "uppercase" }}>Accesorios</span>
-    </div>
-  </div>
-</div>
           </div>
 
           {/* MARQUEE */}
@@ -281,7 +295,6 @@ export default function Store() {
             </div>
           )}
 
-          {/* SECCIONES POR GÉNERO */}
           <ProductSection title="Mujer" items={mujer} genero="mujer" />
           <ProductSection title="Hombre" items={hombre} genero="hombre" />
           <ProductSection title="Accesorios" items={accesorios} genero="accesorio" />
@@ -310,15 +323,13 @@ export default function Store() {
       {/* ── CATEGORÍA ── */}
       {view === "categoria" && (
         <div style={{ padding: "32px 24px" }}>
-          <button onClick={() => setView("home")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", marginBottom: "24px", display: "flex", alignItems: "center", gap: "6px" }}>← Volver</button>
+          <button onClick={() => setView("home")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", marginBottom: "24px" }}>← Volver</button>
           <div style={{ marginBottom: "28px", borderBottom: "1px solid #DCDCDC", paddingBottom: "16px" }}>
             <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>
               {filtroSub || MENU.find(m => m.key === filtroGenero)?.label || "Productos"}
             </h2>
             <p style={{ fontSize: "12px", color: "#888", textTransform: "uppercase", letterSpacing: "1px" }}>{filtrados.length} prendas</p>
           </div>
-
-          {/* FILTROS DE SUBCATEGORÍA */}
           {MENU.find(m => m.key === filtroGenero)?.sub && MENU.find(m => m.key === filtroGenero)!.sub.length > 0 && (
             <div style={{ display: "flex", gap: "0", marginBottom: "28px", border: "1px solid #DCDCDC", overflowX: "auto" }}>
               <button onClick={() => setFiltroSub("")} style={{ padding: "10px 20px", border: "none", borderRight: "1px solid #DCDCDC", background: filtroSub === "" ? "#0A0A0A" : "#fff", color: filtroSub === "" ? "#fff" : "#888", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", cursor: "pointer", whiteSpace: "nowrap" }}>Todos</button>
@@ -327,7 +338,6 @@ export default function Store() {
               ))}
             </div>
           )}
-
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
             {filtrados.length === 0
               ? <div style={{ gridColumn: "1/-1", padding: "48px", textAlign: "center", color: "#888" }}>No hay prendas en esta categoría</div>
@@ -416,11 +426,11 @@ export default function Store() {
           </div>
           <div>
             <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Mujer</h4>
-            {["Vestidos","Blusas/Camisas","Casacas"].map(c => <div key={c} onClick={() => goToCategoria("mujer", c)} style={{ fontSize: "13px", color: "#888", marginBottom: "8px", cursor: "pointer" }}>{c}</div>)}
+            {["Vestidos", "Blusas/Camisas", "Casacas"].map(c => <div key={c} onClick={() => goToCategoria("mujer", c)} style={{ fontSize: "13px", color: "#888", marginBottom: "8px", cursor: "pointer" }}>{c}</div>)}
           </div>
           <div>
             <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Hombre</h4>
-            {["Camisas","Polos","Casacas","Pantalones"].map(c => <div key={c} onClick={() => goToCategoria("hombre", c)} style={{ fontSize: "13px", color: "#888", marginBottom: "8px", cursor: "pointer" }}>{c}</div>)}
+            {["Camisas", "Polos", "Casacas", "Pantalones"].map(c => <div key={c} onClick={() => goToCategoria("hombre", c)} style={{ fontSize: "13px", color: "#888", marginBottom: "8px", cursor: "pointer" }}>{c}</div>)}
           </div>
           <div>
             <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Contacto</h4>
@@ -438,6 +448,7 @@ export default function Store() {
         @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:wght@300;400;500;600;700&display=swap');
         * { box-sizing: border-box; }
         @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+        html, body { overflow-x: hidden; max-width: 100vw; }
         @media (max-width: 640px) {
           .hero-grid { grid-template-columns: 1fr !important; }
           .hero-grid > div:last-child { display: none !important; }
