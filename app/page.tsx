@@ -154,8 +154,8 @@ export default function Store() {
   // ── CARD DE PRODUCTO ──────────────────────────────
   function ProductCard({ p }: { p: Producto }) {
     return (
-      <div onClick={() => openProduct(p)} style={{ background: "#fff", cursor: "pointer", border: "1px solid #DCDCDC" }}>
-        <div style={{ height: "280px", background: "#F7F6F4", position: "relative", overflow: "hidden" }}>
+      <div onClick={() => openProduct(p)} style={{ background: "#fff", cursor: "pointer", border: "1px solid #DCDCDC",boxShadow: "0 8px 20px rgba(0,0,0,0.06)" }}>
+        <div style={{ height: "340px", background: "#F7F6F4", position: "relative", overflow: "hidden" }}>
           {p.image_url
             ? <img src={p.image_url} alt={p.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "64px" }}>{p.emoji}</div>
@@ -164,7 +164,7 @@ export default function Store() {
           {p.stock === 0 && <span style={{ position: "absolute", top: 0, left: 0, background: "#888", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Agotado</span>}
           {p.stock > 0 && p.stock < 5 && !p.es_nuevo && <span style={{ position: "absolute", top: 0, left: 0, background: "#B8960C", color: "#fff", padding: "4px 10px", fontSize: "9px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase" }}>Últimas piezas</span>}
         </div>
-        <div style={{ padding: "14px" }}>
+        <div style={{ padding: "18px" }}>
           <p style={{ fontSize: "10px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", marginBottom: "4px" }}>{p.subcategoria}</p>
           <p style={{ fontSize: "15px", fontWeight: 500, marginBottom: "6px", lineHeight: 1.3 }}>{p.name}</p>
           <p style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "20px", letterSpacing: "1px" }}>S/ {p.price}</p>
@@ -173,15 +173,16 @@ export default function Store() {
     );
   }
 
+  // -SECCION DE PRODUCTOS EN EL HOME
   function ProductSection({ title, items, genero }: { title: string, items: Producto[], genero: string }) {
     if (items.length === 0) return null;
     return (
-      <div style={{ padding: "48px 24px", borderBottom: "1px solid #DCDCDC" }}>
+      <div style={{ padding: "48px 70px", borderBottom: "1px solid #DCDCDC" }}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "28px" }}>
           <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>{title}</h2>
           <button onClick={() => goToCategoria(genero)} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", borderBottom: "1px solid #DCDCDC" }}>Ver todo →</button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px" }}>
           {items.slice(0, 4).map(p => <ProductCard key={p.id} p={p} />)}
         </div>
       </div>
@@ -281,7 +282,7 @@ export default function Store() {
 
           {/* LO NUEVO */}
           {nuevos.length > 0 && (
-            <div style={{ padding: "48px 24px", background: "#F7F6F4", borderBottom: "1px solid #DCDCDC" }}>
+            <div style={{ padding: "48px 70px", background: "#F7F6F4", borderBottom: "1px solid #DCDCDC" }}>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "28px" }}>
                 <div>
                   <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>Lo Nuevo</h2>
@@ -289,7 +290,7 @@ export default function Store() {
                 </div>
                 <button onClick={() => goToCategoria("nuevo")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", borderBottom: "1px solid #DCDCDC" }}>Ver todo →</button>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px" }}>
                 {nuevos.slice(0, 4).map(p => <ProductCard key={p.id} p={p} />)}
               </div>
             </div>
@@ -299,19 +300,19 @@ export default function Store() {
           <ProductSection title="Hombre" items={hombre} genero="hombre" />
           <ProductSection title="Accesorios" items={accesorios} genero="accesorio" />
 
-          {/* SPLIT BANNER */}
+          {/* SPLIT BANNER- antes del footer*/}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", borderTop: "1px solid #DCDCDC" }} className="split-grid">
-            <div style={{ padding: "48px 40px", background: "#F7F6F4", borderRight: "1px solid #DCDCDC" }}>
+            <div style={{ padding: "48px 48px", background: "#F7F6F4", borderRight: "1px solid #DCDCDC" }}>
               <h3 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "36px", letterSpacing: "2px", marginBottom: "8px" }}>CALIDAD QUE SE SIENTE</h3>
               <p style={{ fontSize: "13px", color: "#888", lineHeight: 1.7, maxWidth: "260px", marginBottom: "20px" }}>Cada prenda es seleccionada con atención al detalle para que te sientas seguro y elegante.</p>
               <a href={`https://wa.me/${config?.whatsapp || "51999999999"}`} target="_blank" rel="noreferrer" style={{ fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#0A0A0A", textDecoration: "none", borderBottom: "1px solid #0A0A0A", paddingBottom: "2px" }}>Contáctanos →</a>
             </div>
             <div style={{ display: "grid", gridTemplateRows: "1fr 1fr" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "20px", padding: "24px 32px", borderBottom: "1px solid #DCDCDC" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "20px", padding: "24px 48px", borderBottom: "1px solid #DCDCDC" }}>
                 <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "40px" }}>+200</span>
                 <span style={{ fontSize: "12px", color: "#888", lineHeight: 1.5 }}>Clientes satisfechos en {ciudad}</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "20px", padding: "24px 32px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "20px", padding: "24px 48px" }}>
                 <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "40px" }}>100%</span>
                 <span style={{ fontSize: "12px", color: "#888", lineHeight: 1.5 }}>Atención personalizada garantizada</span>
               </div>
@@ -320,9 +321,9 @@ export default function Store() {
         </>
       )}
 
-      {/* ── CATEGORÍA ── */}
+      {/* ── CATEGORÍAs camisa,pantalon,etc── */}
       {view === "categoria" && (
-        <div style={{ padding: "32px 24px" }}>
+        <div style={{ padding: "32px 70px" }}>
           <button onClick={() => setView("home")} style={{ background: "none", border: "none", fontFamily: "inherit", fontSize: "11px", fontWeight: 600, letterSpacing: "2px", textTransform: "uppercase", color: "#888", cursor: "pointer", marginBottom: "24px" }}>← Volver</button>
           <div style={{ marginBottom: "28px", borderBottom: "1px solid #DCDCDC", paddingBottom: "16px" }}>
             <h2 style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "32px", letterSpacing: "2px" }}>
@@ -338,7 +339,7 @@ export default function Store() {
               ))}
             </div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "16px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px" }}>
             {filtrados.length === 0
               ? <div style={{ gridColumn: "1/-1", padding: "48px", textAlign: "center", color: "#888" }}>No hay prendas en esta categoría</div>
               : filtrados.map(p => <ProductCard key={p.id} p={p} />)
@@ -418,11 +419,11 @@ export default function Store() {
       )}
 
       {/* FOOTER */}
-      <footer style={{ background: "#0A0A0A", color: "#fff", padding: "40px 24px" }}>
+      <footer style={{ background: "#0A0A0A", color: "#fff", padding: "40px 48px" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "32px", marginBottom: "32px", paddingBottom: "32px", borderBottom: "1px solid #222" }}>
           <div>
             <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", letterSpacing: "4px", marginBottom: "8px" }}>{nombre.toUpperCase()}</div>
-            <div style={{ fontSize: "12px", color: "#555" }}>{config?.descripcion || "Moda para todos"}</div>
+            <div style={{ fontSize: "13px", color: "#555" }}>{config?.descripcion || "Moda para todos"}</div>
           </div>
           <div>
             <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Mujer</h4>
@@ -435,7 +436,7 @@ export default function Store() {
           <div>
             <h4 style={{ fontSize: "10px", fontWeight: 700, letterSpacing: "2px", textTransform: "uppercase", color: "#555", marginBottom: "12px" }}>Contacto</h4>
             <div style={{ fontSize: "13px", color: "#888", marginBottom: "8px" }}>📍 {ciudad}</div>
-            <a href={`https://wa.me/${config?.whatsapp || "51999999999"}`} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 18px", background: "#25D366", color: "#fff", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none", marginTop: "4px" }}>💬 WhatsApp</a>
+            <a href={`https://wa.me/${config?.whatsapp || "51999999999"}`} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "9px 18px", background: "#25D366", color: "#fff", fontSize: "11px", fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", textDecoration: "none", marginTop: "4px", borderRadius: "16px" }}>💬 WhatsApp</a>
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
